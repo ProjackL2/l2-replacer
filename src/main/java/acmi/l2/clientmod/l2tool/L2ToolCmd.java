@@ -23,6 +23,7 @@ package acmi.l2.clientmod.l2tool;
 
 import acmi.l2.clientmod.io.UnrealPackage;
 import acmi.l2.clientmod.l2tool.img.*;
+import acmi.l2.clientmod.l2tool.swf.GFX;
 import acmi.l2.clientmod.texconv.ConvertTool;
 
 import java.io.File;
@@ -69,6 +70,10 @@ public class L2ToolCmd {
                     break;
                 case G16:
                     G16.createFromData(raw, info).write(createParents(new File(fixPath(entry.getObjectFullName()) + ".bmp")));
+                    System.out.println(" " + info.format);
+                    break;
+                case GFX:
+                    GFX.createFromData(raw, info).write(createParents(new File(fixPath(entry.getObjectFullName()) + ".gfx")));
                     System.out.println(" " + info.format);
                     break;
                 default:
@@ -147,7 +152,7 @@ public class L2ToolCmd {
             }
             default: {
                 System.out.println("Commands:");
-                System.out.println("\t-export utx <texture_name>");
+                System.out.println("\t-export pkg <resource_name>");
                 System.out.println("\t-convert utx <new_utx>");
                 System.exit(0);
             }

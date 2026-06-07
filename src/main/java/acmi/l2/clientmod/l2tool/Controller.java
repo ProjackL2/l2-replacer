@@ -23,12 +23,14 @@ package acmi.l2.clientmod.l2tool;
 
 import acmi.l2.clientmod.io.*;
 import acmi.l2.clientmod.io.RandomAccessFile;
+import static acmi.l2.clientmod.io.ByteUtil.compactIntToByteArray;
 import acmi.l2.clientmod.l2tool.img.*;
+import acmi.l2.clientmod.l2tool.audio.*;
+import acmi.l2.clientmod.l2tool.swf.*;
 import acmi.l2.clientmod.l2tool.textureview.TextureView;
-import acmi.l2.clientmod.l2tool.img.MipMapInfo;
-import acmi.l2.clientmod.l2tool.img.TextureProperties;
 import acmi.l2.clientmod.texconv.ConvertTool;
 import acmi.util.AutoCompleteComboBox;
+
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.BooleanBinding;
@@ -61,29 +63,30 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static acmi.l2.clientmod.io.BufferUtil.getCompactInt;
+import static acmi.l2.clientmod.io.ByteUtil.sizeOfCompactInt;
 import static javafx.collections.FXCollections.sort;
 
 public class Controller implements Initializable {
-    private static final String KEY_UTX_INITIAL_DIRECTORY = "utx_initial_directory";
+    private static final String KEY_PKG_INITIAL_DIRECTORY = "utx_initial_directory";
     private static final String KEY_UED_INITIAL_DIRECTORY = "ued_initial_directory";
     private static final String KEY_IMAGE_INITIAL_DIRECTORY = "image_initial_directory";
     private static final String KEY_EXPORT_INITIAL_DIRECTORY = "export_initial_directory";
 
     private L2Tool application;
 
-    private final StringProperty imgInitialDirectory = new SimpleStringProperty(L2Tool.getPrefs().get(KEY_IMAGE_INITIAL_DIRECTORY, null));
+    private final StringProperty resInitialDirectory = new SimpleStringProperty(L2Tool.getPrefs().get(KEY_IMAGE_INITIAL_DIRECTORY, null));
     @FXML
-    private TextField imgPath;
-    private final ObjectProperty<Img> imgProperty = new SimpleObjectProperty<>();
+    private TextField resPath;
+    private final ObjectProperty<Resource> resProperty = new SimpleObjectProperty<>();
 
-    private final StringProperty utxInitialDirectory = new SimpleStringProperty(L2Tool.getPrefs().get(KEY_UTX_INITIAL_DIRECTORY, null));
-    private final StringProperty utxPathProperty = new SimpleStringProperty();
+    private final StringProperty pkgInitialDirectory = new SimpleStringProperty(L2Tool.getPrefs().get(KEY_PKG_INITIAL_DIRECTORY, null));
+    private final StringProperty pkgPathProperty = new SimpleStringProperty();
     @FXML
-    private TextField utxPath;
+    private TextField pkgPath;
     @FXML
-    private ComboBox<MipMapInfo> textureList;
+    private ComboBox<MipMapInfo> resourcesList;
     @FXML
-    private Button textureInfo;
+    private Button resourceInfo;
     @FXML
     private Button toUED;
     @FXML
@@ -100,13 +103,14 @@ public class Controller implements Initializable {
     @FXML
     private ProgressIndicator progress;
 
-    private static final Set<Img.Format> SUPPORTED_FORMATS = new HashSet<Img.Format>() {{
-        add(Img.Format.RGBA8);
-        add(Img.Format.DXT1);
-        add(Img.Format.DXT3);
-        add(Img.Format.DXT5);
-        add(Img.Format.G16);
-        add(Img.Format.P8);
+    private static final Set<Resource.Format> SUPPORTED_IMG_FORMATS = new HashSet<Resource.Format>() {{
+        add(Resource.Format.RGBA8);
+        add(Resource.Format.DXT1);
+        add(Resource.Format.DXT3);
+        add(Resource.Format.DXT5);
+        add(Resource.Format.G16);
+        add(Resource.Format.P8);
+        add(Resource.Format.GFX);
     }};
 
     private Stage textureViewWindow;
@@ -121,18 +125,23 @@ public class Controller implements Initializable {
     public void initialize(URL location, ResourceBundle resources) {
         progress.setVisible(false);
 
-        utxPath.textProperty().bind(utxPathProperty);
+        pkgPath.textProperty().bind(pkgPathProperty);
 
-        textureList.disableProperty().bind(utxPathProperty.isNull());
-        toUED.disableProperty().bind(Bindings.createBooleanBinding(() -> utxPathProperty.get() == null || utxPathProperty.get().endsWith("ugx"), utxPathProperty));
-        BooleanBinding textureNotSelected = utxPathProperty.isNull().or(textureInfoProperty.isNull());
-        export.disableProperty().bind(textureNotSelected);
-        textureInfo.disableProperty().bind(textureNotSelected);
-        view.disableProperty().bind(textureNotSelected);
-        set.disableProperty().bind(imgProperty.isNull().or(textureInfoProperty.isNull()));
-        utxPathProperty.addListener((observableValue, oldPackagePath, newPackagePath) -> {
-            textureList.getSelectionModel().clearSelection();
-            textureList.getItems().clear();
+        resourcesList.disableProperty().bind(pkgPathProperty.isNull());
+        toUED.disableProperty().bind(Bindings.createBooleanBinding(() -> pkgPathProperty.get() == null ||
+                                                                         pkgPathProperty.get().endsWith("ugx") ||
+                                                                         pkgPathProperty.get().endsWith("ogg"), pkgPathProperty));
+        BooleanBinding resourceNotSelected = pkgPathProperty.isNull().or(textureInfoProperty.isNull());
+        export.disableProperty().bind(resourceNotSelected);
+        resourceInfo.disableProperty().bind(resourceNotSelected);
+        BooleanBinding imageNotSelected = Bindings.createBooleanBinding(
+                () -> pkgPathProperty.get() == null || textureInfoProperty.get() == null || textureInfoProperty.get().isNotImage(),
+                pkgPathProperty, textureInfoProperty);
+        view.disableProperty().bind(imageNotSelected);
+        set.disableProperty().bind(resProperty.isNull().or(textureInfoProperty.isNull()));
+        pkgPathProperty.addListener((observableValue, oldPackagePath, newPackagePath) -> {
+            resourcesList.getSelectionModel().clearSelection();
+            resourcesList.getItems().clear();
 
             ForkJoinPool.commonPool().execute(() -> {
                 Platform.runLater(() -> {
@@ -140,136 +149,164 @@ public class Controller implements Initializable {
                     progress.setVisible(true);
                 });
 
-                try (UnrealPackage up = new UnrealPackage(new File(newPackagePath), true)) {
-                    up.getNameTable();
-                    up.getImportTable();
-                    int exportSize = up.getExportTable().size();
-
-                    AtomicInteger counter = new AtomicInteger();
-                    for (UnrealPackage.ExportEntry ee : up.getExportTable()) {
-                        if (ee.getObjectClass() != null)
-                            switch (ee.getObjectClass().getObjectFullName()) {
-                                case "Engine.Texture": {
-                                    MipMapInfo info = MipMapInfo.getInfo(ee);
-                                    if (SUPPORTED_FORMATS.contains(info.format)) {
-                                        if (info.offsets.length > 0)
-                                            Platform.runLater(() -> textureList.getItems().add(info));
-                                    }
-                                    break;
-                                }
-                                case "Engine.GFxFlash": {
-                                    byte[] raw = ee.getObjectRawData();
-                                    ByteBuffer data = ByteBuffer.wrap(raw);
-
-                                    new TextureProperties().read(up, data);
-
-                                    String ext = up.nameReference(getCompactInt(data)).toLowerCase();
-                                    switch (ext) {
-                                        case "tga": {
-                                            final MipMapInfo info = new MipMapInfo();
-                                            info.exportIndex = ee.getIndex();
-                                            info.name = ee.getObjectFullName();
-
-                                            int dataLength = getCompactInt(data);
-
-                                            // initial header fields
-                                            int idLength = data.get() & 0xff;
-                                            int colorMapType = data.get() & 0xff;
-                                            int imageType = data.get() & 0xff;
-
-                                            // color map header fields
-                                            int firstEntryIndex = data.getShort() & 0xffff;
-                                            int colorMapLength = data.getShort() & 0xffff;
-                                            byte colorMapEntrySize = data.get();
-
-                                            // TGA image specification fields
-                                            int xOrigin = data.getShort() & 0xffff;
-                                            int yOrigin = data.getShort() & 0xffff;
-                                            int width = data.getShort() & 0xffff;
-                                            int height = data.getShort() & 0xffff;
-                                            byte pixelDepth = data.get();
-                                            byte imageDescriptor = data.get();
-
-                                            info.format = Img.Format.RGBA8;
-                                            info.width = width;
-                                            info.height = height;
-                                            info.offsets = new int[]{data.position()};
-                                            info.sizes = new int[]{raw.length - data.position()};
-
-                                            if (info.offsets.length > 0)
-                                                Platform.runLater(() -> textureList.getItems().add(info));
-                                            break;
-                                        }
-                                        case "dds": {
-                                            final MipMapInfo info = new MipMapInfo();
-                                            info.exportIndex = ee.getIndex();
-                                            info.name = ee.getObjectFullName();
-
-                                            byte[] dds = new byte[getCompactInt(data)];
-                                            int dataOffset = data.position();
-                                            data.get(dds);
-                                            ByteBuffer buffer = ByteBuffer.wrap(dds);
-                                            DDSImage image = DDSImage.read(buffer);
-                                            info.format = DDS.getFormat(image.getCompressionFormat());
-                                            info.width = image.getWidth();
-                                            info.height = image.getHeight();
-                                            DDSImage.ImageInfo[] infos = image.getAllMipMaps();
-                                            info.offsets = new int[infos.length];
-                                            info.sizes = new int[infos.length];
-                                            info.offsets[0] = 128 + dataOffset;
-                                            info.sizes[0] = infos[0].getData().limit();
-                                            for (int i = 1; i < infos.length; i++) {
-                                                info.offsets[i] = info.offsets[i - 1] + info.sizes[i - 1];
-                                                info.sizes[i] = infos[i].getData().limit();
-                                            }
-                                            Platform.runLater(() -> textureList.getItems().add(info));
-                                            break;
-                                        }
-                                    }
-
-                                    break;
-                                }
-                                default:
-                                    //ignore
-                            }
-
-                        Platform.runLater(() ->
-                                progress.setProgress((double) counter.incrementAndGet() / exportSize));
+                if (newPackagePath.endsWith(".ogg")) {
+                    File file = new File(newPackagePath);
+                    try (OGGPackage up = new OGGPackage(file, true)) {
+                        final MipMapInfo info = new MipMapInfo();
+                        int lastDotPos = file.getName().lastIndexOf(".");
+                        info.name = file.getName().substring(0, lastDotPos);
+                        info.ext = file.getName().substring(lastDotPos + 1);
+                        info.format = Resource.Format.OGG;
+                        Platform.runLater(() -> resourcesList.getItems().add(info));
+                    } catch (final Exception e) {
+                        Platform.runLater(() -> showError(e));
+                    } finally {
+                        Platform.runLater(() -> progress.setVisible(false));
                     }
+                }
+                else {
+                    try (UnrealPackage up = new UnrealPackage(new File(newPackagePath), true)) {
+                        int exportSize = up.getExportTable().size();
 
-                    Platform.runLater(() -> {
-                        sort(textureList.getItems(), (o1, o2) ->
-                                o1.name.toLowerCase().compareTo(o2.name.toLowerCase()));
+                        AtomicInteger counter = new AtomicInteger();
+                        for (UnrealPackage.ExportEntry ee : up.getExportTable()) {
+                            if (ee.getObjectClass() != null)
+                                switch (ee.getObjectClass().getObjectFullName()) {
+                                    case "Engine.Texture": {
+                                        MipMapInfo info = MipMapInfo.getInfo(ee);
+                                        if (SUPPORTED_IMG_FORMATS.contains(info.format)) {
+                                            if (info.offsets.length > 0)
+                                                Platform.runLater(() -> resourcesList.getItems().add(info));
+                                        }
+                                        break;
+                                    }
+                                    case "Engine.GFxFlash": {
+                                        byte[] raw = ee.getObjectRawData();
+                                        ByteBuffer data = ByteBuffer.wrap(raw);
 
-                        AutoCompleteComboBox.autoCompleteComboBox(textureList, AutoCompleteComboBox.AutoCompleteMode.CONTAINING);
-                    });
-                } catch (final Exception e) {
-                    Platform.runLater(() -> showError(e));
-                } finally {
-                    Platform.runLater(() -> progress.setVisible(false));
+                                        new ResourceProperties().read(up, data);
+
+                                        String ext = up.nameReference(getCompactInt(data)).toLowerCase();
+                                        switch (ext) {
+                                            case "tga": {
+                                                final MipMapInfo info = new MipMapInfo();
+                                                info.exportIndex = ee.getIndex();
+                                                info.name = ee.getObjectFullName();
+                                                info.ext = ext;
+
+                                                int dataLength = getCompactInt(data);
+
+                                                // initial header fields
+                                                int idLength = data.get() & 0xff;
+                                                int colorMapType = data.get() & 0xff;
+                                                int imageType = data.get() & 0xff;
+
+                                                // color map header fields
+                                                int firstEntryIndex = data.getShort() & 0xffff;
+                                                int colorMapLength = data.getShort() & 0xffff;
+                                                byte colorMapEntrySize = data.get();
+
+                                                // TGA image specification fields
+                                                int xOrigin = data.getShort() & 0xffff;
+                                                int yOrigin = data.getShort() & 0xffff;
+                                                int width = data.getShort() & 0xffff;
+                                                int height = data.getShort() & 0xffff;
+                                                byte pixelDepth = data.get();
+                                                byte imageDescriptor = data.get();
+
+                                                info.format = Resource.Format.RGBA8;
+                                                info.width = width;
+                                                info.height = height;
+                                                info.offsets = new int[]{data.position()};
+                                                info.sizes = new int[]{raw.length - data.position()};
+
+                                                if (info.offsets.length > 0)
+                                                    Platform.runLater(() -> resourcesList.getItems().add(info));
+                                                break;
+                                            }
+                                            case "dds": {
+                                                final MipMapInfo info = new MipMapInfo();
+                                                info.exportIndex = ee.getIndex();
+                                                info.name = ee.getObjectFullName();
+                                                info.ext = ext;
+
+                                                byte[] dds = new byte[getCompactInt(data)];
+                                                int dataOffset = data.position();
+                                                data.get(dds);
+                                                ByteBuffer buffer = ByteBuffer.wrap(dds);
+                                                DDSImage image = DDSImage.read(buffer);
+                                                info.format = DDS.getFormat(image.getCompressionFormat());
+                                                info.width = image.getWidth();
+                                                info.height = image.getHeight();
+                                                DDSImage.ImageInfo[] infos = image.getAllMipMaps();
+                                                info.offsets = new int[infos.length];
+                                                info.sizes = new int[infos.length];
+                                                info.offsets[0] = 128 + dataOffset;
+                                                info.sizes[0] = infos[0].getData().limit();
+                                                for (int i = 1; i < infos.length; i++) {
+                                                    info.offsets[i] = info.offsets[i - 1] + info.sizes[i - 1];
+                                                    info.sizes[i] = infos[i].getData().limit();
+                                                }
+                                                Platform.runLater(() -> resourcesList.getItems().add(info));
+                                                break;
+                                            }
+                                            case "gfx": {
+                                                final MipMapInfo info = new MipMapInfo();
+                                                info.exportIndex = ee.getIndex();
+                                                info.name = ee.getObjectFullName();
+                                                info.format = Resource.Format.GFX;
+                                                info.ext = ext;
+                                                Platform.runLater(() -> resourcesList.getItems().add(info));
+                                                break;
+                                            }
+                                        }
+
+                                        break;
+                                    }
+                                    default:
+                                        //ignore
+                                }
+
+                            Platform.runLater(() ->
+                                    progress.setProgress((double) counter.incrementAndGet() / exportSize));
+                        }
+
+                        Platform.runLater(() -> {
+                            sort(resourcesList.getItems(), (o1, o2) ->
+                                    o1.name.toLowerCase().compareTo(o2.name.toLowerCase()));
+
+                            AutoCompleteComboBox.autoCompleteComboBox(resourcesList, AutoCompleteComboBox.AutoCompleteMode.CONTAINING);
+                        });
+                    } catch (final Exception e) {
+                        Platform.runLater(() -> showError(e));
+                    } finally {
+                        Platform.runLater(() -> progress.setVisible(false));
+                    }
                 }
             });
         });
 
-        textureInfoProperty.bind(Bindings.createObjectBinding(() -> AutoCompleteComboBox.getSelectedItem(textureList), textureList.getSelectionModel().selectedIndexProperty()));
+        textureInfoProperty.bind(Bindings.createObjectBinding(() -> AutoCompleteComboBox.getSelectedItem(resourcesList), resourcesList.getSelectionModel().selectedIndexProperty()));
 
-        imgInitialDirectory.addListener((observable, oldValue, newValue) -> L2Tool.getPrefs().put(KEY_IMAGE_INITIAL_DIRECTORY, newValue));
-        utxInitialDirectory.addListener((observable, oldValue, newValue) -> L2Tool.getPrefs().put(KEY_UTX_INITIAL_DIRECTORY, newValue));
+        resInitialDirectory.addListener((observable, oldValue, newValue) -> L2Tool.getPrefs().put(KEY_IMAGE_INITIAL_DIRECTORY, newValue));
+        pkgInitialDirectory.addListener((observable, oldValue, newValue) -> L2Tool.getPrefs().put(KEY_PKG_INITIAL_DIRECTORY, newValue));
         exportInitialDirectory.addListener((observable, oldValue, newValue) -> L2Tool.getPrefs().put(KEY_EXPORT_INITIAL_DIRECTORY, newValue));
         uedInitialDirectory.addListener((observable, oldValue, newValue) -> L2Tool.getPrefs().put(KEY_UED_INITIAL_DIRECTORY, newValue));
     }
 
     @FXML
-    private void selectImage() {
+    private void selectResource() {
         FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("Select image");
+        fileChooser.setTitle("Select resource");
         fileChooser.getExtensionFilters().addAll(
                 new FileChooser.ExtensionFilter("DXT", "*.dds"),
                 new FileChooser.ExtensionFilter("TGA", "*.tga"),
-                new FileChooser.ExtensionFilter("BMP", "*.bmp")
+                new FileChooser.ExtensionFilter("BMP", "*.bmp"),
+                new FileChooser.ExtensionFilter("GFX", "*.gfx"),
+                new FileChooser.ExtensionFilter("OGG", "*.ogg")
         );
-        if (imgInitialDirectory.get() != null) {
-            File dir = new File(imgInitialDirectory.get());
+        if (resInitialDirectory.get() != null) {
+            File dir = new File(resInitialDirectory.get());
             if (dir.exists() && dir.isDirectory())
                 fileChooser.setInitialDirectory(dir);
         }
@@ -278,16 +315,22 @@ public class Controller implements Initializable {
         if (file == null)
             return;
 
-        imgInitialDirectory.set(file.getParent());
+        resInitialDirectory.set(file.getParent());
 
         try {
-            Img image;
+            Resource resource;
             switch (file.getName().substring(file.getName().lastIndexOf('.') + 1)) {
+                case "gfx":
+                    resource = GFX.loadFromFile(file);
+                    break;
+                case "ogg":
+                    resource = OGG.loadFromFile(file);
+                    break;
                 case "dds":
-                    image = DDS.loadFromFile(file);
+                    resource = DDS.loadFromFile(file);
                     break;
                 case "tga":
-                    image = TGA.loadFromFile(file);
+                    resource = TGA.loadFromFile(file);
                     break;
                 case "bmp":
                     try (RandomAccessFile raf = new RandomAccessFile(file, true, null)) {
@@ -295,10 +338,10 @@ public class Controller implements Initializable {
                         int bpp = raf.readUnsignedShort();
                         switch (bpp) {
                             case 8:
-                                image = P8.loadFromFile(file);
+                                resource = P8.loadFromFile(file);
                                 break;
                             case 16:
-                                image = G16.loadFromFile(file);
+                                resource = G16.loadFromFile(file);
                                 break;
                             default:
                                 throw new IOException(String.format("%d bit per pixel not supported", bpp));
@@ -308,8 +351,13 @@ public class Controller implements Initializable {
                 default:
                     throw new IOException("Unknown file format");
             }
-            imgProperty.setValue(image);
-            imgPath.setText(file.getAbsolutePath() + "[" + image.getWidth() + "x" + image.getHeight() + "," + image.getFormat() + "," + image.getMipMaps().length + "]");
+            resProperty.setValue(resource);
+
+            if (resource.isImage()) {
+                resPath.setText(file.getAbsolutePath() + "[" + resource.getWidth() + "x" + resource.getHeight() + "," + resource.getFormat() + "," + resource.getMipMaps().length + "]");
+            } else {
+                resPath.setText(file.getAbsolutePath() + "[" + resource.getFormat() + "]");
+            }
         } catch (Exception e) {
             showError(e);
         }
@@ -321,9 +369,10 @@ public class Controller implements Initializable {
         fileChooser.setTitle("Select Package");
         fileChooser.getExtensionFilters().addAll(
                 new FileChooser.ExtensionFilter("Unreal package", "*.utx", "*.ugx"),
+                new FileChooser.ExtensionFilter("OGG package(vorbis)", "*.ogg"),
                 new FileChooser.ExtensionFilter("All files", "*.*"));
-        if (utxInitialDirectory.get() != null) {
-            File file = new File(utxInitialDirectory.get());
+        if (pkgInitialDirectory.get() != null) {
+            File file = new File(pkgInitialDirectory.get());
             if (file.exists() && file.isDirectory())
                 fileChooser.setInitialDirectory(file);
         }
@@ -332,28 +381,63 @@ public class Controller implements Initializable {
         if (file == null)
             return;
 
-        utxInitialDirectory.set(file.getParent());
+        pkgInitialDirectory.set(file.getParent());
 
-        try (UnrealPackage utxFile = new UnrealPackage(file, true)) {
-            utxPathProperty.setValue(file.getAbsolutePath());
-        } catch (Exception e) {
-            showError(e);
+        if (file.getName().endsWith(".ogg")) {
+            try (OGGPackage pkgFile = new OGGPackage(file, true)) {
+                pkgPathProperty.setValue(file.getAbsolutePath());
+            } catch (Exception e) {
+                showError(e);
+            }
+        }
+        else {
+            try (UnrealPackage pkgFile = new UnrealPackage(file, true)) {
+                pkgPathProperty.setValue(file.getAbsolutePath());
+            } catch (Exception e) {
+                showError(e);
+            }
         }
     }
 
     @FXML
-    private void showTextureInfo() {
-        show(Alert.AlertType.INFORMATION,
-                "Texture info",
-                this.textureInfoProperty.get().name,
-                "Format:\t\t" + this.textureInfoProperty.get().format +
-                        "\nMipMaps:\t\t" + this.textureInfoProperty.get().offsets.length +
-                        "\nWidth:\t\t" + this.textureInfoProperty.get().width +
-                        "\nHeight:\t\t" + this.textureInfoProperty.get().height);
+    private void showResourceInfo() throws Exception {
+        switch (textureInfoProperty.get().format) {
+            case RGBA8:
+            case DXT1:
+            case DXT3:
+            case DXT5:
+            case G16:
+            case P8:
+                show(Alert.AlertType.INFORMATION,
+                        "Texture info",
+                        this.textureInfoProperty.get().name,
+                        "Format:\t\t" + this.textureInfoProperty.get().format +
+                                "\nMipMaps:\t\t" + this.textureInfoProperty.get().offsets.length +
+                                "\nWidth:\t\t" + this.textureInfoProperty.get().width +
+                                "\nHeight:\t\t" + this.textureInfoProperty.get().height);
+                break;
+            case GFX:
+                show(Alert.AlertType.INFORMATION,
+                        "Resource info",
+                        this.textureInfoProperty.get().name,
+                        "Format:\t\t" + this.textureInfoProperty.get().format);
+                break;
+            case OGG:
+                show(Alert.AlertType.INFORMATION,
+                        "Resource info",
+                        this.textureInfoProperty.get().name,
+                        "Format:\t\t" + this.textureInfoProperty.get().format);
+                break;
+            default:
+                throw new Exception("Unsupported format " + textureInfoProperty.get().format);
+        }
     }
 
     @FXML
     private void showTexture() {
+        if (textureInfoProperty.get().isNotImage())
+            return;
+
         if (textureViewWindow == null) {
             try {
                 FXMLLoader loader = new FXMLLoader(getClass().getResource("textureview/view.fxml"));
@@ -391,8 +475,8 @@ public class Controller implements Initializable {
         }
     }
 
-    private BufferedImage loadUtxImage() throws Exception {
-        try (UnrealPackage utx = new UnrealPackage(new File(utxPathProperty.get()), true)) {
+    private BufferedImage loadResource() throws Exception {
+        try (UnrealPackage utx = new UnrealPackage(new File(pkgPathProperty.get()), true)) {
             UnrealPackage.ExportEntry texture = utx.getExportTable().get(textureInfoProperty.get().exportIndex);
             byte[] raw = texture.getObjectRawData();
             switch (textureInfoProperty.get().format) {
@@ -429,7 +513,7 @@ public class Controller implements Initializable {
         @Override
         protected BufferedImage call() throws Exception {
             try {
-                return loadUtxImage();
+                return loadResource();
             } catch (Exception e) {
                 setException(e);
             }
@@ -438,110 +522,182 @@ public class Controller implements Initializable {
     }
 
     @FXML
-    private void exportTexture() {
-        try (UnrealPackage utx = new UnrealPackage(new File(utxPathProperty.get()), true)) {
-            MipMapInfo info = textureInfoProperty.get();
+    private void exportResource() {
+        if (pkgPathProperty.get().endsWith(".ogg")) {
+            File file = new File(pkgPathProperty.get());
+            try (OGGPackage ogg = new OGGPackage(new File(pkgPathProperty.get()), false)) {
+                FileChooser fileChooser = new FileChooser();
+                fileChooser.setTitle("Save OGG");
+                if (exportInitialDirectory.getValue() == null)
+                    exportInitialDirectory.setValue(pkgInitialDirectory.get());
 
-            FileChooser fileChooser = new FileChooser();
-            fileChooser.setTitle("Save " + info.format);
-            if (exportInitialDirectory.getValue() == null)
-                exportInitialDirectory.setValue(utxInitialDirectory.get());
-            switch (info.format) {
-                case DXT1:
-                case DXT3:
-                case DXT5:
-                    fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Direct Draw Surface", "*.dds"));
-                    break;
-                case RGBA8:
-                    fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("32-bit Targa", "*.tga"));
-                    break;
-                case G16:
-                    fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("16-bit Grayscale BMP", "*.bmp"));
-                    break;
-                case P8:
-                    fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("8-bit Palettized BMP", "*.bmp"));
-                    break;
+                fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Audio OGG", "*.ogg"));
+
+                File dir = new File(exportInitialDirectory.get());
+                if (dir.exists() && dir.isDirectory())
+                    fileChooser.setInitialDirectory(dir);
+                fileChooser.setInitialFileName(textureInfoProperty.get().name + "." + fileChooser.getExtensionFilters().get(0).getExtensions().get(0).substring(2));
+
+                final File outputFile = fileChooser.showSaveDialog(application.getStage());
+                if (outputFile == null)
+                    return;
+                exportInitialDirectory.setValue(outputFile.getParent());
+
+                OGG fileToConvert = OGG.loadFromFile(file);
+                fileToConvert.getData()[0][0] = 'O';
+                fileToConvert.getData()[0][1] = 'g';
+                fileToConvert.getData()[0][2] = 'g';
+                fileToConvert.getData()[0][3] = 'S';
+                fileToConvert.write(outputFile);
+            } catch (Exception e) {
+                showError(e);
             }
-            File dir = new File(exportInitialDirectory.get());
-            if (dir.exists() && dir.isDirectory())
-                fileChooser.setInitialDirectory(dir);
-            fileChooser.setInitialFileName(textureInfoProperty.get().name + "." + fileChooser.getExtensionFilters().get(0).getExtensions().get(0).substring(2));
+        }
+        else {
+            try (UnrealPackage utx = new UnrealPackage(new File(pkgPathProperty.get()), true)) {
+                MipMapInfo info = textureInfoProperty.get();
 
-            final File file = fileChooser.showSaveDialog(application.getStage());
-            if (file == null)
-                return;
-            exportInitialDirectory.setValue(file.getParent());
+                FileChooser fileChooser = new FileChooser();
+                fileChooser.setTitle("Save " + info.format);
+                if (exportInitialDirectory.getValue() == null)
+                    exportInitialDirectory.setValue(pkgInitialDirectory.get());
+                switch (info.format) {
+                    case DXT1:
+                    case DXT3:
+                    case DXT5:
+                        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Direct Draw Surface", "*.dds"));
+                        break;
+                    case RGBA8:
+                        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("32-bit Targa", "*.tga"));
+                        break;
+                    case G16:
+                        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("16-bit Grayscale BMP", "*.bmp"));
+                        break;
+                    case P8:
+                        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("8-bit Palettized BMP", "*.bmp"));
+                        break;
+                    case GFX:
+                        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Scaleform GFx", "*.gfx"));
+                        break;
+                }
+                File dir = new File(exportInitialDirectory.get());
+                if (dir.exists() && dir.isDirectory())
+                    fileChooser.setInitialDirectory(dir);
+                fileChooser.setInitialFileName(textureInfoProperty.get().name + "." + fileChooser.getExtensionFilters().get(0).getExtensions().get(0).substring(2));
 
-            UnrealPackage.ExportEntry texture = utx.getExportTable().get(info.exportIndex);
-            byte[] raw = texture.getObjectRawData();
-            switch (info.format) {
-                case DXT1:
-                case DXT3:
-                case DXT5:
-                    DDS.createFromData(raw, info).write(file);
-                    break;
-                case RGBA8:
-                    TGA.createFromData(raw, info).write(file);
-                    break;
-                case G16:
-                    G16.createFromData(raw, info).write(file);
-                    break;
-                case P8:
-                    P8.createFromData(raw, info).write(file);
-                    break;
+                final File file = fileChooser.showSaveDialog(application.getStage());
+                if (file == null)
+                    return;
+                exportInitialDirectory.setValue(file.getParent());
+
+                UnrealPackage.ExportEntry resource = utx.getExportTable().get(info.exportIndex);
+                byte[] raw = resource.getObjectRawData();
+                switch (info.format) {
+                    case DXT1:
+                    case DXT3:
+                    case DXT5:
+                        DDS.createFromData(raw, info).write(file);
+                        break;
+                    case RGBA8:
+                        TGA.createFromData(raw, info).write(file);
+                        break;
+                    case G16:
+                        G16.createFromData(raw, info).write(file);
+                        break;
+                    case P8:
+                        P8.createFromData(raw, info).write(file);
+                        break;
+                    case GFX:
+                        GFX.createFromData(raw, info).write(file);
+                        break;
+                }
+            } catch (Exception e) {
+                showError(e);
             }
-        } catch (Exception e) {
-            showError(e);
         }
     }
 
     @FXML
-    private void replaceTexture() {
+    private void replaceResource() {
         MipMapInfo info = textureInfoProperty.get();
-        Img data = imgProperty.get();
+        Resource data = resProperty.get();
 
         if (info.format != data.getFormat()) {
             show(Alert.AlertType.WARNING, "Replace failed", null,
-                    "img format:\t" + data.getFormat() + "\nutx format:\t" + info.format);
+                    "resource format:\t" + data.getFormat() + "\npackage format:\t" + info.format);
             return;
         }
 
-        if (info.width != data.getWidth() || info.height != data.getHeight()) {
-            show(Alert.AlertType.WARNING, "Replace failed", null,
-                    "img size:\t" + data.getWidth() + "x" + data.getHeight() + "\nutx size:\t" + info.width + "x" + info.height);
-            return;
+        if (data.isImage()) {
+            if (info.width != data.getWidth() || info.height != data.getHeight()) {
+                show(Alert.AlertType.WARNING, "Replace failed", null,
+                        "img size:\t" + data.getWidth() + "x" + data.getHeight() + "\npackage size:\t" + info.width + "x" + info.height);
+                return;
+            }
+
+            if (info.offsets.length > data.getMipMaps().length) {
+                show(Alert.AlertType.WARNING, "Replace failed", null,
+                        "img mipmap count:\t" + data.getMipMaps().length + "\npackage mipmap count:\t" + info.offsets.length);
+                return;
+            }
         }
 
-        if (info.offsets.length > data.getMipMaps().length) {
-            show(Alert.AlertType.WARNING, "Replace failed", null,
-                    "img mipmap count:\t" + data.getMipMaps().length + "\nutx mipmap count:\t" + info.offsets.length);
-            return;
+        if (info.format == Resource.Format.OGG) {
+            File file = new File(pkgPathProperty.get());
+            try (OGGPackage ogg = new OGGPackage(file, false)) {
+                data.getData()[0][0] = 'L';
+                data.getData()[0][1] = '2';
+                data.getData()[0][2] = 'S';
+                data.getData()[0][3] = 'D';
+                data.write(file);
+                show(Alert.AlertType.INFORMATION, "Success", null, "Resource " + ogg + " successfully replaced.");
+            } catch (Exception e) {
+                showError(e);
+            }
         }
+        else {
+            try (UnrealPackage utx = new UnrealPackage(new File(pkgPathProperty.get()), false)) {
+                UnrealPackage.ExportEntry resource = utx.getExportTable().get(info.exportIndex);
+                byte[] buffer = resource.getObjectRawData();
 
-        try (UnrealPackage utx = new UnrealPackage(new File(utxPathProperty.get()), false)) {
-            UnrealPackage.ExportEntry texture = utx.getExportTable().get(info.exportIndex);
-            byte[] buffer = texture.getObjectRawData();
-            for (int i = 0; i < info.offsets.length; i++) {
-                byte[] replace = null;
-                for (int j = 0; j < data.getMipMaps().length; j++) {
-                    if (data.getData()[j].length == info.sizes[i])
-                        replace = data.getData()[j];
+                if (data.isImage()) {
+                    for (int i = 0; i < info.offsets.length; i++) {
+                        byte[] replace = null;
+                        for (int j = 0; j < data.getMipMaps().length; j++) {
+                            if (data.getData()[j].length == info.sizes[i])
+                                replace = data.getData()[j];
+                        }
+                        if (replace == null)
+                            throw new Exception("No suitable MipMap found");
+
+                        System.arraycopy(replace, 0, buffer, info.offsets[i], info.sizes[i]);
+                    }
+                    resource.setObjectRawData(buffer);
+
+                    if (info.format == Resource.Format.P8) {
+                        P8 p8 = (P8) data;
+                        info.palette = p8.palette;
+                        info.palette.writeToUnrealPackage(utx);
+                    }
                 }
-                if (replace == null)
-                    throw new Exception("No suitable MipMap found");
+                else if (info.format == Resource.Format.GFX) {
+                    int newDataSize = data.getData()[0].length;
+                    int size = sizeOfCompactInt(newDataSize);
+                    byte[] serialSize = compactIntToByteArray(newDataSize);
 
-                System.arraycopy(replace, 0, buffer, info.offsets[i], info.sizes[i]);
-            }
-            texture.setObjectRawData(buffer);
+                    int offset = 2 + size;
+                    byte[] replace = new byte[newDataSize + offset];
+                    replace[0] = buffer[0]; // name index
+                    replace[1] = buffer[1]; // version ?
+                    System.arraycopy(serialSize, 0, replace, 2, serialSize.length);
+                    System.arraycopy(data.getData()[0], 0, replace, offset, newDataSize);
+                    resource.setObjectRawData(replace);
+                }
 
-            if (info.format == Img.Format.P8) {
-                P8 p8 = (P8) data;
-                info.palette = p8.palette;
-                info.palette.writeToUnrealPackage(utx);
+                show(Alert.AlertType.INFORMATION, "Success", null, "Resource " + resource + " successfully replaced.");
+            } catch (Exception e) {
+                showError(e);
             }
-            show(Alert.AlertType.INFORMATION, "Success", null, "Texture " + texture.toString() + " successfully replaced.");
-        } catch (Exception e) {
-            showError(e);
         }
     }
 
@@ -551,11 +707,11 @@ public class Controller implements Initializable {
         fileChooser.setTitle("Save UTX");
         fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("utx", "*.utx"));
         if (uedInitialDirectory.get() == null)
-            uedInitialDirectory.set(utxInitialDirectory.get());
+            uedInitialDirectory.set(pkgInitialDirectory.get());
         File dir = new File(uedInitialDirectory.get());
         if (dir.exists() && dir.isDirectory())
             fileChooser.setInitialDirectory(dir);
-        fileChooser.setInitialFileName(new File(utxPathProperty.get()).getName());
+        fileChooser.setInitialFileName(new File(pkgPathProperty.get()).getName());
 
         final File file = fileChooser.showSaveDialog(application.getStage());
         if (file == null)
@@ -570,7 +726,7 @@ public class Controller implements Initializable {
         progress.setProgress(-1);
         progress.setVisible(true);
         ForkJoinPool.commonPool().execute(() -> {
-            try (UnrealPackage up = new UnrealPackage(new File(utxPathProperty.get()), true)) {
+            try (UnrealPackage up = new UnrealPackage(new File(pkgPathProperty.get()), true)) {
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 ConvertTool.save(up, new File(savePath1), new PrintStream(baos, true, "utf-16le"));
                 Platform.runLater(() -> show(Alert.AlertType.INFORMATION, "Convert complete", baos.size() == 0 ? null : "Changelist", baos.size() == 0 ? "No changes." : new String(baos.toByteArray(), Charset.forName("utf-16le"))));

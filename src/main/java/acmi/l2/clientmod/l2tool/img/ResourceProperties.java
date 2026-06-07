@@ -28,12 +28,12 @@ import java.nio.ByteOrder;
 
 import static acmi.l2.clientmod.io.BufferUtil.getCompactInt;
 
-public class TextureProperties {
-    private Img.Format format = Img.Format.values()[0];
+public class ResourceProperties {
+    private Resource.Format format = Resource.Format.values()[0];
     private int width, height;
     private int palette;
 
-    public Img.Format getFormat() {
+    public Resource.Format getFormat() {
         return format;
     }
 
@@ -47,18 +47,18 @@ public class TextureProperties {
 
     public int getPalette() { return palette; }
 
-    public TextureProperties read(UnrealPackage l2UnrealPackage, ByteBuffer buffer) {
+    public ResourceProperties read(UnrealPackage l2UnrealPackage, ByteBuffer buffer) {
         buffer.order(ByteOrder.LITTLE_ENDIAN);
 
+        int nameTableId = getCompactInt(buffer);
         String name;
-        while (!(name = l2UnrealPackage.getNameTable().get(getCompactInt(buffer)).getName()).equals("None")) {
+        while (!(name = l2UnrealPackage.getNameTable().get(nameTableId).getName()).equals("None")) {
             int info = buffer.get() & 0xff;
             int propertyType = info & 0b1111;
             int sizeType = (info >> 4) & 0b111;
             boolean array = info >> 7 == 1;
 
-            String structName = propertyType == 10 ?
-                    l2UnrealPackage.getNameTable().get(getCompactInt(buffer)).getName() : null;
+            String structName = (propertyType == 10) ? l2UnrealPackage.getNameTable().get(getCompactInt(buffer)).getName() : null;
             int size = getPropertySize(sizeType, buffer);
             int arrayIndex = array && propertyType != 3 ? getCompactInt(buffer) : 0;
 
@@ -69,7 +69,7 @@ public class TextureProperties {
 
             switch (name){
                 case "Format":
-                    format = Img.Format.values()[objBuffer.get() & 0xff];
+                    format = Resource.Format.values()[objBuffer.get() & 0xff];
                     break;
                 case "USize":
                     width = objBuffer.getInt();
@@ -81,6 +81,7 @@ public class TextureProperties {
                     palette = getCompactInt(objBuffer);
                     break;
             }
+            nameTableId = getCompactInt(buffer);
         }
 
         return this;

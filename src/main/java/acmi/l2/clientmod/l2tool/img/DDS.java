@@ -29,7 +29,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
-public class DDS extends Img {
+public class DDS extends Resource {
     private DDS() {
     }
 
@@ -98,6 +98,11 @@ public class DDS extends Img {
             default:
                 throw new IOException("Unsupported format");
         }
+    }
+
+    @Override
+    public boolean isImage() {
+        return true;
     }
 
     @Override

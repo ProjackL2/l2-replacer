@@ -1,54 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <?import javafx.scene.control.*?>
-<?import javafx.scene.image.Image?>
-<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.*?>
-<AnchorPane id="AnchorPane" prefWidth="350.0" xmlns="http://javafx.com/javafx/8.0.40"
-            xmlns:fx="http://javafx.com/fxml/1" fx:controller="acmi.l2.clientmod.l2tool.Controller">
-    <GridPane alignment="CENTER" hgap="2.0" vgap="2.0" AnchorPane.bottomAnchor="5.0" AnchorPane.leftAnchor="5.0"
-              AnchorPane.rightAnchor="5.0" AnchorPane.topAnchor="5.0">
+
+<AnchorPane id="AnchorPane" xmlns="http://javafx.com/javafx/17.0.2-ea" xmlns:fx="http://javafx.com/fxml/1" fx:controller="acmi.l2.clientmod.l2tool.Controller">
+    <GridPane alignment="CENTER" hgap="3.0" vgap="3.0" AnchorPane.bottomAnchor="2.0" AnchorPane.leftAnchor="4.0" AnchorPane.rightAnchor="4.0" AnchorPane.topAnchor="2.0">
         <columnConstraints>
-            <ColumnConstraints hgrow="NEVER" maxWidth="-Infinity" minWidth="-Infinity"/>
-            <ColumnConstraints maxWidth="1.7976931348623157E308"/>
-            <ColumnConstraints hgrow="NEVER" maxWidth="-Infinity" minWidth="-Infinity"/>
-            <ColumnConstraints hgrow="NEVER" maxWidth="-Infinity" minWidth="-Infinity"/>
+            <ColumnConstraints hgrow="NEVER" maxWidth="-Infinity" minWidth="-Infinity" />
+            <ColumnConstraints maxWidth="1.7976931348623157E308" />
+            <ColumnConstraints hgrow="NEVER" maxWidth="-Infinity" minWidth="-Infinity" />
+            <ColumnConstraints hgrow="NEVER" maxWidth="-Infinity" minWidth="-Infinity" />
+         <ColumnConstraints />
         </columnConstraints>
-        <Label text="img" GridPane.columnIndex="0" GridPane.halignment="CENTER" GridPane.rowIndex="0"/>
-        <TextField fx:id="imgPath" editable="false" GridPane.columnIndex="1" GridPane.columnSpan="2"
-                   GridPane.rowIndex="0"/>
-        <Button maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false"
-                onAction="#selectImage" text=".." GridPane.columnIndex="3" GridPane.rowIndex="0"/>
-        <Label text="utx" GridPane.columnIndex="0" GridPane.halignment="CENTER" GridPane.rowIndex="1"/>
-        <TextField fx:id="utxPath" editable="false" GridPane.columnIndex="1" GridPane.columnSpan="2"
-                   GridPane.rowIndex="1"/>
-        <Button maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false"
-                onAction="#selectPackage" text=".." GridPane.columnIndex="3" GridPane.hgrow="ALWAYS"
-                GridPane.rowIndex="1"/>
-        <Button fx:id="textureInfo" maxWidth="1.7976931348623157E308" mnemonicParsing="false"
-                onAction="#showTextureInfo" text="?" GridPane.columnIndex="0" GridPane.halignment="CENTER"
-                GridPane.hgrow="ALWAYS" GridPane.rowIndex="2"/>
-        <ComboBox id="textures" fx:id="textureList" maxWidth="1.7976931348623157E308" GridPane.columnIndex="1"
-                  GridPane.hgrow="ALWAYS" GridPane.rowIndex="2"/>
-        <Button fx:id="export" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity"
-                mnemonicParsing="false" onAction="#exportTexture" text="export" GridPane.columnIndex="2"
-                GridPane.hgrow="ALWAYS" GridPane.rowIndex="2"/>
-        <Button fx:id="set" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity"
-                mnemonicParsing="false" onAction="#replaceTexture" text="set" GridPane.columnIndex="3"
-                GridPane.rowIndex="2"/>
-        <Button fx:id="toUED" alignment="TOP_LEFT" maxWidth="1.7976931348623157E308" minHeight="-Infinity"
-                minWidth="-Infinity" mnemonicParsing="false" onAction="#convertUTX" text="L2-&gt;UnrealED"
-                GridPane.columnIndex="2" GridPane.columnSpan="2" GridPane.halignment="CENTER" GridPane.hgrow="ALWAYS"
-                GridPane.rowIndex="3"/>
-        <Button fx:id="view" mnemonicParsing="false" onAction="#showTexture" text="view" GridPane.columnIndex="1"
-                GridPane.rowIndex="3"/>
+        <Label text="Package:" GridPane.columnIndex="0" GridPane.halignment="CENTER" />
+        <TextField fx:id="pkgPath" editable="false" maxWidth="1.7976931348623157E308" GridPane.columnIndex="1" />
+        <Button maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" onAction="#selectPackage" text="Open..." GridPane.columnIndex="2" GridPane.hgrow="ALWAYS" />
+        <Button fx:id="resourceInfo" maxWidth="1.7976931348623157E308" mnemonicParsing="false" onAction="#showResourceInfo" text="?" GridPane.columnIndex="0" GridPane.halignment="CENTER" GridPane.hgrow="ALWAYS" GridPane.rowIndex="1" />
+        <ComboBox id="textures" fx:id="resourcesList" maxWidth="1.7976931348623157E308" promptText="Choose file from package" GridPane.columnIndex="1" GridPane.hgrow="ALWAYS" GridPane.rowIndex="1" />
+        <Button fx:id="view" alignment="CENTER" maxWidth="1.7976931348623157E308" mnemonicParsing="false" onAction="#showTexture" text="View" GridPane.columnIndex="2" GridPane.rowIndex="1" />
+        <Button fx:id="export" alignment="CENTER" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" onAction="#exportResource" text="Export" GridPane.columnIndex="3" GridPane.hgrow="ALWAYS" GridPane.rowIndex="1" />
+        <Label text="File:" GridPane.columnIndex="0" GridPane.halignment="CENTER" GridPane.rowIndex="2" />
+        <TextField fx:id="resPath" editable="false" maxWidth="1.7976931348623157E308" GridPane.columnIndex="1" GridPane.rowIndex="2" />
+        <Button maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" onAction="#selectResource" text="Open..." GridPane.columnIndex="2" GridPane.rowIndex="2" />
+        <Button fx:id="set" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" onAction="#replaceResource" text="Replace" GridPane.columnIndex="3" GridPane.rowIndex="2" />
+        <Button fx:id="toUED" alignment="CENTER" maxWidth="1.7976931348623157E308" minHeight="-Infinity" minWidth="-Infinity" mnemonicParsing="false" onAction="#convertUTX" text="Convert: L2 format to UE2" textAlignment="CENTER" GridPane.columnSpan="4" GridPane.halignment="CENTER" GridPane.hgrow="ALWAYS" GridPane.rowIndex="3" GridPane.valignment="CENTER" />
         <rowConstraints>
-            <RowConstraints/>
-            <RowConstraints/>
-            <RowConstraints/>
-            <RowConstraints/>
+            <RowConstraints />
+            <RowConstraints />
+            <RowConstraints />
+            <RowConstraints />
         </rowConstraints>
     </GridPane>
-    <ProgressIndicator id="utxProgress" fx:id="progress" AnchorPane.bottomAnchor="0.0" AnchorPane.leftAnchor="0.0"
-                       AnchorPane.rightAnchor="0.0" AnchorPane.topAnchor="0.0"/>
+    <ProgressIndicator id="utxProgress" fx:id="progress" AnchorPane.bottomAnchor="0.0" AnchorPane.leftAnchor="0.0" AnchorPane.rightAnchor="0.0" AnchorPane.topAnchor="0.0" />
 </AnchorPane>

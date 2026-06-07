@@ -22,7 +22,7 @@
 package acmi.l2.clientmod.texconv;
 
 import acmi.l2.clientmod.io.UnrealPackage;
-import acmi.l2.clientmod.l2tool.img.TextureProperties;
+import acmi.l2.clientmod.l2tool.img.ResourceProperties;
 
 import java.io.*;
 import java.lang.reflect.Field;
@@ -278,7 +278,7 @@ public class ConvertTool {
             obj.order(ByteOrder.LITTLE_ENDIAN);
             ByteBuffer res = ByteBuffer.allocate(src.length);
             res.order(ByteOrder.LITTLE_ENDIAN);
-            new TextureProperties().read(up, obj);
+            new ResourceProperties().read(up, obj);
             res.put(src, 0, obj.position());
 
             if (TEXTURE.contains(objClass)) {

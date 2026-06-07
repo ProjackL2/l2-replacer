@@ -25,7 +25,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 
-public abstract class Img {
+public abstract class Resource {
     private String name;
     private Format format;
     private BufferedImage[] mipMaps;
@@ -71,6 +71,8 @@ public abstract class Img {
         return getMipMaps()[0].getHeight();
     }
 
+    public abstract boolean isImage();
+
     public abstract void write(File file) throws IOException;
 
     public enum Format {
@@ -85,7 +87,9 @@ public abstract class Img {
         DXT5,
         L8,
         G16,
-        RRRGGGBBB
+        RRRGGGBBB,
+        GFX,
+        OGG
     }
 
     static int log2(int n) {

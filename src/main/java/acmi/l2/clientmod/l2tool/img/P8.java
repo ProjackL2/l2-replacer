@@ -30,7 +30,7 @@ import java.awt.image.IndexColorModel;
 import java.io.File;
 import java.io.IOException;
 
-public class P8 extends Img {
+public class P8 extends Resource {
     private static final int BITS_PER_PIXEL = 8;
     public Palette palette;
 
@@ -124,6 +124,11 @@ public class P8 extends Img {
                 }
             }
         }
+    }
+
+    @Override
+    public boolean isImage() {
+        return true;
     }
 
     @Override

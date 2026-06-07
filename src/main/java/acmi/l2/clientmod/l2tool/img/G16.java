@@ -27,7 +27,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-public class G16 extends Img {
+public class G16 extends Resource {
     private G16() {
         setFormat(Format.G16);
     }
@@ -114,6 +114,11 @@ public class G16 extends Img {
         }
 
         return G16;
+    }
+
+    @Override
+    public boolean isImage() {
+        return true;
     }
 
     @Override

@@ -30,7 +30,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 
-public class TGA extends Img {
+public class TGA extends Resource {
     private static final int GL_BGRA = 0x80E1;
 
     private TGA() {
@@ -104,6 +104,11 @@ public class TGA extends Img {
             tga.setData(ds);
             return tga;
         }
+    }
+
+    @Override
+    public boolean isImage() {
+        return true;
     }
 
     @Override

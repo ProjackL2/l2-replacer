@@ -31,9 +31,10 @@ import static acmi.l2.clientmod.io.BufferUtil.getCompactInt;
 
 public class MipMapInfo {
     public String name;
+    public String ext;
     public int exportIndex;
 
-    public Img.Format format = Img.Format.P8;
+    public Resource.Format format = Resource.Format.P8;
     public int width;
     public int height;
     public Palette palette;
@@ -48,15 +49,16 @@ public class MipMapInfo {
         info.name = entry.toString();
         info.exportIndex = entry.getIndex();
 
-        ByteBuffer texture = ByteBuffer.wrap(exportEntryRawData).order(ByteOrder.LITTLE_ENDIAN);
-        TextureProperties properties = new TextureProperties().read(up, texture);
+        ByteBuffer resource = ByteBuffer.wrap(exportEntryRawData).order(ByteOrder.LITTLE_ENDIAN);
+        ResourceProperties properties = new ResourceProperties().read(up, resource);
 
-        ConvertTool.readUnk(texture, up.getVersion(), up.getLicense());
+        ConvertTool.readUnk(resource, up.getVersion(), up.getLicense());
 
         info.format = properties.getFormat();
+        info.ext = info.format.name().toLowerCase();
         info.width = properties.getWidth();
         info.height = properties.getHeight();
-        info.offsets = new int[getCompactInt(texture)];
+        info.offsets = new int[getCompactInt(resource)];
         info.sizes = new int[info.offsets.length];
 
         UnrealPackage.Entry palette = up.objectReference(properties.getPalette());
@@ -64,17 +66,41 @@ public class MipMapInfo {
             info.palette = Palette.getRGBA((UnrealPackage.ExportEntry) palette);
 
         for (int i = 0; i < info.offsets.length; i++) {
-            texture.position(texture.position() + 4);
-            info.sizes[i] = getCompactInt(texture);
-            info.offsets[i] = texture.position();
-            texture.position(texture.position() + info.sizes[i] + 10);
+            resource.position(resource.position() + 4);
+            info.sizes[i] = getCompactInt(resource);
+            info.offsets[i] = resource.position();
+            resource.position(resource.position() + info.sizes[i] + 10);
         }
 
         return info;
     }
 
+    public boolean isNotImage() {
+        switch (format) {
+            case P8:
+            case RGBA7:
+            case RGB16:
+            case DXT1:
+            case RGB8:
+            case RGBA8:
+            case NODATA:
+            case DXT3:
+            case DXT5:
+            case L8: ;
+            case G16:
+            case RRRGGGBBB:
+                return false;
+            case GFX:
+            case OGG:
+                return true;
+            default:
+                break;
+        }
+        return true;
+    }
+
     @Override
     public String toString() {
-        return name;
+        return name + "." + ext;
     }
 }
